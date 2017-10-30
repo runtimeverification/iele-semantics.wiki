@@ -41,7 +41,7 @@ Unlike EVM, which uses 32-byte unsigned words, IELE has arbitrary-precision sign
 * An EXPMOD instruction is added to perform exponentiation modulo a particular base, and the MODEXP precompiled contract is removed.
 * SIGNEXTEND is changed to convert an N-byte twos-complement representation of a signed number into its signed value.
 * a TWOS instruction is added to convert a signed integer into an N-byte twos-complement representation of the number.
-* Because integers are arbitrary-precision, the integer operand of BYTE now counts from the least-significant by#te instead of the most-significant.
+* Because integers are arbitrary-precision, the integer operand of BYTE now counts from the least-significant byte instead of the most-significant.
 
 # Partially-Designed Changes
 
