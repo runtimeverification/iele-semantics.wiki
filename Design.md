@@ -7,11 +7,22 @@ This document lists the design decisions made as part of IELE, described from th
 IELE is a register-based bytecode language, unlike EVM, which is a stack-based bytecode. As a result, the following alterations have been made:
 
 * Each instruction in the bytecode takes register operands representing the arguments and result of the instruction.
-* A REGISTERS instruction is added to the language. REGISTERS will raise an exception if it is not placed at program counter zero. It sets the bit width of a register operand in the bytecode. If no REGISTERS instruction exists, the bit width defaults to 5 bits.
+* A REGISTERS instruction is added to the language. The contract is malformed if REGISTERS is not placed at the beginning of the contract. It sets the bit width of a register operand in the bytecode. If no REGISTERS instruction exists, the bit width defaults to 5 bits
 * Because the stack no longer exists, it is no longer possible for the VM to throw an exception due to stack underflow or overflow.
 * Because the stack no longer exists, the POP, DUP, SWAP, and PUSH instructions no longer exist. They are replaced with a LOADPOS, LOADNEG, and MOVE instruction. LOADPOS and LOADNEG perform the function of loading an immediate value into a register (see section on arbitrary-precision integers for more details), and MOVE copies a value from one register to another.
 * Registers are divided into two categories: global registers and local registers. Global registers begin with a 1 bit, and local registers begin with a zero bit.
 
+## Program Structure
+
+Unlike EVM, in which a contract is a sequence of instructions, a IELE contract consists of a header, followed by a data segment, followed by zero or more functions.
+
+* See above for description of the REGISTERS instruction, which is currently the only instruction in the program header.
+* Following the header is zero or more data segment entries. A data segment entry is either a FUNCTION or CONTRACT instruction (see below). The contract is malformed if a data segment entry appears anywhere but the data segment.
+* When a contract is created, each data segment entry is assigned an index starting from zero and incrementing by one for each successive entry.
+* Following the data segment are zero or more functions. A function begins with the CALLDEST or EXTCALLDEST instruction, and continues until the next CALLDEST or EXTCALLDEST instruction, or until the end of the contract.
+* A CALLDEST instruction takes a 16-bit jump label, and a 16-bit number representing the number of arguments to the function. It is an exception if the function is called by any instruction other than a LOCALCALL instruction.
+* A EXTCALLDEST instruction takes a 16-bit index in the data segment, and a 16-bit number representing the number of arguments to the function. It is malformed if the data segment index does not refer to a FUNCTION instruction. The FUNCTION instruction provides the external name of the function.
+* The contract is malformed if the jump label of any CALLDEST or the data segment index of any EXTCALLDEST repeats or overlaps with any other function.
 ## Static Jumps
 
 IELE no longer has dynamic jump instructions. They are replaced with jumps that take an immediate value as an argument, and with a call/return instruction system to allow function calls that return to the caller.
