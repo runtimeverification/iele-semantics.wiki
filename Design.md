@@ -14,33 +14,35 @@ IELE is a register-based bytecode language, unlike EVM, which is a stack-based b
 
 ## Program Structure
 
-Unlike EVM, in which a contract is a sequence of instructions, a IELE contract consists of a header, followed by a data segment, followed by zero or more functions.
+Unlike EVM, in which a contract is a sequence of instructions, a IELE contract consists of a header, followed by a data segment, followed by one or more functions.
 
 * See above for description of the REGISTERS instruction, which is currently the only instruction in the program header.
 * Following the header is zero or more data segment entries. A data segment entry is either a FUNCTION or CONTRACT instruction (see below). The contract is malformed if a data segment entry appears anywhere but the data segment.
-* When a contract is created, each data segment entry is assigned an index starting from zero and incrementing by one for each successive entry.
-* Following the data segment are zero or more functions. A function begins with the CALLDEST or EXTCALLDEST instruction, and continues until the next CALLDEST or EXTCALLDEST instruction, or until the end of the contract.
-* A CALLDEST instruction takes a 16-bit jump label, and a 16-bit number representing the number of arguments to the function. It is an exception if the function is called by any instruction other than a LOCALCALL instruction.
-* A EXTCALLDEST instruction takes a 16-bit index in the data segment, and a 16-bit number representing the number of arguments to the function. It is malformed if the data segment index does not refer to a FUNCTION instruction. The FUNCTION instruction provides the external name of the function.
-* The contract is malformed if the jump label of any CALLDEST or the data segment index of any EXTCALLDEST repeats or overlaps with any other function.
+* When a contract is created, each data segment entry is assigned an index starting from one and incrementing by one for each successive entry. Data segment entry 0 does not exist (it represents the function label corresponding to the initialization routine of the contract)
+* Following the data segment are zero or more functions. A function begins with the CALLDEST or EXTCALLDEST instruction, and continues until the next CALLDEST or EXTCALLDEST instruction, or until the end of the contract. The contract is malformed if a CALLDEST or EXTCALLDEST instruction appears before the end of the data segment.
+* A CALLDEST instruction takes a 16-bit function label, and a 16-bit number representing the number of arguments to the function. This function is not externally exported. As a special case, function label zero is the initialization routine of the contract. It is an exception if a LOCALCALL instruction invokes this function. If this function is not declared, the contract is malformed.
+* A EXTCALLDEST instruction takes a 16-bit index in the data segment, and a 16-bit number representing the number of arguments to the function. It is malformed if the data segment index does not refer to a FUNCTION instruction. The FUNCTION instruction provides the external name of the function as its string value. This function is externally exported. The function label of this function is its data segment index.
+* The contract is malformed if multiple functions declare the same function label.
+
 ## Static Jumps
 
 IELE no longer has dynamic jump instructions. They are replaced with jumps that take an immediate value as an argument, and with a call/return instruction system to allow function calls that return to the caller.
 
 * The JUMPDEST instruction takes an immediate argument representing a 16-bit jump label.
 * The JUMP and JUMPI instructions take an immediate argument representing a 16-bit jump label instead of a dynamic operand.
-* A jump table is computed mapping 16-bit jump labels to the program counter of the JUMPDEST instruction which declares that label. If multiple JUMPDEST instructions have the same label, no entry is added to the jump table.
-* The JUMP and JUMPI instructions jump to the program counter in the jump table for their respective jump label.
-* Instead of throwing an exception if the argument of JUMP or JUMPI is not the program counter of a JUMPDEST instruction, we throw an exception if the immediate argument of the JUMP or JUMPI instruction is not in the jump table.
-* We throw an exception if the label of a JUMPI instruction is not in the jump table even if the jump is not executed.
+* A jump table is computed for each function mapping 16-bit jump labels to the JUMPDEST instruction which declares that label. The contract is malformed if multiple JUMPDEST instructions in the same function have the same label.
+* The JUMP and JUMPI instructions jump to the instruction positon in the jump table for their respective jump label.
+* Instead of throwing an exception if the argument of JUMP or JUMPI is not the program counter of a JUMPDEST instruction, the contract is malformed if the immediate argument of the JUMP or JUMPI instruction is not in the jump table for the function containing the jump.
 
 ## Function Call/Return
 
 IELE function calls take an arbitrary number of register arguments and return values instead of a memory range.
 
-* Add a LOCALCALL instruction. LOCALCALL takes an immediate 16-bit jump label, an arbitrary number of register arguments, and an arbitrary number of register return values, and jumps to the program counter in the jump table for that jump label. It pushes the current program counter, the values of all local registers, and the register operands of the return values onto the local call stack. The arguments of the call are copied into local registers 0 to N-1 of the function being called.
-* change the RETURN and REVERT instructions to take an arbitrary number of register operands. REVERT reverts the contract, but RETURN will return to the program counter on the top of the local call stack if one exists, restoring the values of local registers and copying the return values into the return value operands of the call instruction. If the local call stack is empty, it returns from the contract.
+* Add a LOCALCALL instruction. LOCALCALL takes an immediate 16-bit function label, an arbitrary number of register arguments, and an arbitrary number of register return values, and jumps to the start of the function in the current contract whose data segment index or jump label is the same as the immediate operand. It pushes the current instruction position, the values of all local registers, and the register operands of the return values onto the local call stack. The arguments of the call are copied into local registers 0 to N-1 of the function being called.
+* change the RETURN and REVERT instructions to take an arbitrary number of register operands. REVERT reverts the contract, but RETURN will return to the instruction position on the top of the local call stack if one exists, restoring the values of local registers and copying the return values into the return value operands of the call instruction. If the local call stack is empty, it returns from the contract.
 * change the CALL, CALLCODE, DELEGATECALL, and STATICCALL instructions to take an arbitrary number of register arguments and return values instead of memory ranges. The arguments are copied into local registers 0 to N-1 of the function being called. When the contract returns, the returned values are copied into the return value operands of the call instruction.
+* the CALL, CALLCODE, DELEGATECALL, and STATICCALL instructions also take a 16-bit data segment offset. The contract is malformed if the offset does not refer to a FUNCTION instruction. The instruction contains the name of the function being called.
+* if the name of the function being called is not in the data segment for the contract being called, it is an exception. If the name of the function is in the data segment but the function is not exported as external, it is also an exception. Otherwise, the called contract begins at the start of the function whose function label is the data segment offset of the name of the function in the called contract.
 * In all cases, if a mismatch occurs between the number of arguments or return values of a function and the matching CALL or RETURN instruction, an exception occurs.
 * Because it is no longer needed, we remove the CALLDATA* instructions and the RETURNDATA* instructions.
 
@@ -54,11 +56,17 @@ Unlike EVM, which uses 32-byte unsigned words, IELE has arbitrary-precision sign
 * a TWOS instruction is added to convert a signed integer into an N-byte twos-complement representation of the number.
 * Because integers are arbitrary-precision, the integer operand of BYTE now counts from the least-significant byte instead of the most-significant.
 
+## Contract Creation
+
+Unlike EVM, for ease of verification we disallow creation of dynamic code for dynamically created contracts, and instead restrict dynamically-created-contracts to code that consists of some previously validated contract.
+
+* The CREATE instruction is modified. Instead of taking a memory start and a memory width containing initialization code, the CREATE instruction takes a 16-bit immediate data segment offset, a 16-bit integer representing the number of constructor parameters, and an equal number of register arguments to the constructor. If the data segment offset is not the offset of a CONTRACT instruction, the contract is malformed.
+* The CONTRACT instruction contains a sequence of instructions in binary form as its string value. If the contract specified is malformed, the contract containing the instruction is malformed.
+* The CREATE function copies the contract contained in its respective CONTRACT instruction into the code storage of the account that contains the created contract. Then the function at function label zero is invoked in the context of the created account to initialize the contract. It is passed the values in the registers as arguments in the same fashion as a CALL, CALLCODE, DELEGATECALL, or STATICCALL instruction. If this function returns a value, the contract is malformed.
+* A separate instruction, COPYCREATE, is created for the case of copying an entire contract, or duplicating your own contract. The COPYCREATE instruction behaves like CREATE, except that instead of taking an immediate data segment offset, it takes a register operand containing the address, and copies the entire code storage of that contract.
+* Both instructions, like before, return the address of the created contract on success and zero on failure.
+
 # Partially-Designed Changes
-
-## Functions
-
-We intend for functions to be explicitly separated out into separate blocks with an explicit FUNCTION instruction that replaces the JUMPDEST instruction for functions, and have CALL instructions call into functions instead of program counter zero. We also intend for functions to be callable from LOCALCALL, whereas only JUMPDEST can be accessed from JUMP and JUMPI.
 
 ## Memory
 
@@ -68,6 +76,5 @@ Initial plans for memory are to replace it with an arbitrary-width array of arbi
 
 We still need to construct a gas model for IELE.
 
-## Contract creation
-
-We intend to disable dynamic code generation for the CREATE instruction and replace it with an instruction that takes a set of functions within a contract and copies them into the new contract under creation. We also intend to make CREATE explicitly return failure data in registers if a REVERT instruction is reached.
+## Failure data
+We intend to modify the mechanism by which failure data is returned from CALL, CALLCODE, DELEGATECALL, STATICCALL, CREATE, and COPYCREATE instructions using the REVERT instruction.
