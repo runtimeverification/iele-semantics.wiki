@@ -67,7 +67,7 @@ Unlike EVM, for ease of verification we disallow creation of dynamic code for dy
 * A separate instruction, COPYCREATE, is created for the case of copying an entire contract, or duplicating your own contract. The COPYCREATE instruction behaves like CREATE, except that instead of taking an immediate data segment offset, it takes a register operand containing the address, and copies the entire code storage of that contract.
 * Both instructions, like before, return the address of the created contract on success and zero on failure.
 * Because we no longer actually need to address portions of code by program counter in order to create contracts, we remove the CODECOPY and EXTCODECOPY instructions. Because these are also the only remaining instructions which require the code to be addressed by a particular byte offset, we also remove the PC instruction.
-* Transactions that create a contract now explicitly provide the binary data of the contract instead of the binary data of the initialization function. Contracts created in this way are not subject to the restriction that dynamic contract data be inserted, and still invoke the function at function label 0 to initialize the contract.
+* Transactions that create a contract now explicitly provide the binary data of the contract instead of the binary data of the initialization function. Contracts created in this way are not subject to the restriction that dynamic contract data be inserted, and still invoke the function at function label 0 to initialize the contract. If the contract is malformed, the transaction fails.
 
 # Partially-Designed Changes
 
