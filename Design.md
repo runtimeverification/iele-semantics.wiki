@@ -45,6 +45,7 @@ IELE function calls take an arbitrary number of register arguments and return va
 * if the name of the function being called is not in the data segment for the contract being called, it is an exception. If the name of the function is in the data segment but the function is not exported as external, it is also an exception. Otherwise, the called contract begins at the start of the function whose function label is the data segment offset of the name of the function in the called contract.
 * In all cases, if a mismatch occurs between the number of arguments or return values of a function and the matching CALL or RETURN instruction, an exception occurs.
 * Because it is no longer needed, we remove the CALLDATA* instructions and the RETURNDATA* instructions.
+* Because the function being called is now explicitly part of the signature of calling a contract, we condense the 7 remaining precompiled contracts into a single contract with seven functions.
 
 ## Arbitrary Precision Words
 
@@ -65,6 +66,7 @@ Unlike EVM, for ease of verification we disallow creation of dynamic code for dy
 * The CREATE function copies the contract contained in its respective CONTRACT instruction into the code storage of the account that contains the created contract. Then the function at function label zero is invoked in the context of the created account to initialize the contract. It is passed the values in the registers as arguments in the same fashion as a CALL, CALLCODE, DELEGATECALL, or STATICCALL instruction. If this function returns a value, the contract is malformed.
 * A separate instruction, COPYCREATE, is created for the case of copying an entire contract, or duplicating your own contract. The COPYCREATE instruction behaves like CREATE, except that instead of taking an immediate data segment offset, it takes a register operand containing the address, and copies the entire code storage of that contract.
 * Both instructions, like before, return the address of the created contract on success and zero on failure.
+* Because we no longer actually need to address portions of code by program counter in order to create contracts, we remove the CODECOPY and EXTCODECOPY instructions. Because these are also the only remaining instructions which require the code to be addressed by a particular byte offset, we also remove the PC instruction.
 
 # Partially-Designed Changes
 
