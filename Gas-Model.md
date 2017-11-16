@@ -30,7 +30,7 @@ as free, and the register structure updated accordingly.
 
 The memory variation introduced by updating the register *r* with value *v*
 ```
-  registerLoadDelta(r, v) = machineWordLength(v) - registerDataSize(r)
+  registerLoadDelta(r, v) = limbLength(v) - registerDataSize(r)
 ```
 
 Another change brought upon by arbitrary length integers is that arithmetic
@@ -158,10 +158,8 @@ gas/memory) to contain that size.
   -  Multiplication complexity depends on the algorithm used.
     ```hs
     computationCost(MUL rREG wREG1 wREG2)
-      | isZero wREG1
-      || isZero wREG2    = 2 * bitCost
-      | m < treshBaseMul = constBaseMul * wordCost * l1 * l2
-      | otherwise        = constKaratsubaMul * wordCost * (3 * m ^ constKara - 2 * m)
+      | isZero wREG1 || isZero wREG2    = 2 * bitCost
+      | otherWise                       = mulCost l1 l2
     ```
   - Size of result is the sum of sizes of the operands, except when one of them is 0
     ```hs
@@ -170,7 +168,6 @@ gas/memory) to contain that size.
       | otherwise = l1 + l2
       where l1 = registerSize wREG1
             l2 = registerSize wREG2
-            m = max l1 l2
     ```
 * `DIV rREG wREG1 wREG2`
   - if the value of `wREG2` is 0, or the second is larger than the first,
@@ -180,7 +177,7 @@ gas/memory) to contain that size.
     computationCost(MUL rREG wREG1 wREG2)
       | isZero wREG2 = bitCost
       | l2 > l1      = lenCost
-      | otherwise    = constDiv * wordCost * (l1 - l2) * l2
+      | otherwise    = divCost l1 l1
     ```
   - if the result is 0 its size is 1, otherwise it's about the difference
     between sizes
@@ -198,7 +195,7 @@ gas/memory) to contain that size.
     computationCost(MUL rREG wREG1 wREG2)
       | isZero wREG2 = bitCost
       | l2 > l1      = lenCost
-      | otherwise    = constDiv * wordCost * (l1 - l2) * l2
+      | otherwise    = divCost l1 l2
     ```
   - if the result is 0 its size is 1, otherwise it's the minimum of the
     operands sizes
@@ -215,7 +212,7 @@ gas/memory) to contain that size.
     ```hs
     computationCost(EXP rREG wREG1 wREG2)
       | isZero wREG2 = bitCost
-      | otherwise    = constExp * wordCost * (0.5 * l ^ constKara * (e ^ constKara - 1) + 2 * l * (e - 1)))
+      | otherwise    = constExp * wordCost * (0.5 * approxKara l * (approxKara e - 1) + 2 * l * (e - 1)))
       where l = registerSize wREG1
             e = value wREG2
     ```
@@ -233,7 +230,7 @@ gas/memory) to contain that size.
 * `ADDMOD RREG wREG1 wREG2 wREG3`
   - Computation requires an addition possibly followed by a subtraction.
     ```hs
-    computationCost(ADDMOD rREG wREG1 wREG2 wREG3) = constBaseAddMod * wordCost * (m + l3)
+    computationCost(ADDMOD rREG wREG1 wREG2 wREG3) = constBaseAddMod * wordCost * (m + 1) + divCost (m + 1) l3
     ```
   - Size of result is that of the module
     ```hs
@@ -248,7 +245,7 @@ gas/memory) to contain that size.
       | isZero wREG1
       || isZero wREG2  = 2 * bitCost
       | l1 + l2 < l3   = cc
-      | otherwise      = cc + constDiv * wordCost * (l1 + l2 - l3) * l2
+      | otherwise      = divCost l1 l3 + divCost l2 l3 + cc + divCost (ml1 + ml2) l3
     ```
   - Size of result is that of the module
     ```hs
@@ -258,8 +255,9 @@ gas/memory) to contain that size.
       where l1 = registerSize wREG1
             l2 = registerSize wREG2
             l3 = registerSize wREG3
-            cc = computationCost(MUL rREG wREG1 wREG2)
-            m = max l1 l2
+            ml1 = min l1 l3
+            ml2 = min l2 l3
+            cc = mulCost ml1 ml2
     ```
 * `EXPMOD rREG wREG1 wREG2 wREG3`
   - Exponentiation is done by repeatedly squaring `WREG1` and multiplying those
@@ -267,10 +265,10 @@ gas/memory) to contain that size.
     ```hs
     computationCost(EXPMOD rREG wREG1 wREG2 wREG3)
       | isZero wREG2 = bitCost
-      | otherwise    = constExpMod * 2 * l2 * (cc + constDiv * wordCost * l3 ^2)
+      | otherwise    = divCost l1 l3 + constExpMod * 2 * l2 * (cc + divCost (l3+l3) l3)
       where l2 = registerSize wREG2
             l3 = registerSize wREG3
-            cc = computationCost(MUL rREG wREG3 wREG3)
+            cc = mulCost l3 l3
     ```
   - Size of the result is the product between the exponent and the size of the base
     ```hs
@@ -280,29 +278,17 @@ gas/memory) to contain that size.
       where l = registerSize wREG1
             e = value wREG2
     ```
-* `TWOS rREG wN wREG`
-  - `TWOS` truncates `wREG` to `2^wN`
-    ```hs
-    computationCost(TWOS rREG wN wREG) = constTwos * wordCost * (1 + m)
-    ```
-  - the new size is the minimum of the two
-    ```hs
-    estimatedResultSize(TWOS rREG wN wREG) = m
-      where lREG = registerSize wREG
-            l2N  = value wN `div` machineWordSize
-            m = min lREG l2N
-    ```
 
 #### SHA3
 * `SHA3 rREG wMEMSTART wMEMWIDTH`
   - Computation cost is the similar as for EVM
     ```hs
     computationCost(SHA3 rREG wMEMSTART wMEMWIDTH) = constSHA3  + w * constSHA3Word
-      where w = ceiling (value wMEMWIDTH * 8 / machineWordSize)
+      where w = ceiling (value wMEMWIDTH * 8 / limbSize)
     ```
   - Result size is 256 bits
     ```hs
-    estimatedResultSize(SHA3 rREG wMEMSTART wMEMWIDTH) = 256 `div` machineWordSize
+    estimatedResultSize(SHA3 rREG wMEMSTART wMEMWIDTH) = 256 `div` limbSize
     ```
   - Memory expansion is the same as for EVM
 
@@ -316,41 +302,64 @@ gas/memory) to contain that size.
     ```hs
     estimatedResultSize(BYTE rREG wINDEX w) = 1
     ```
- * `SIGNEXTEND rREG w0 w1`
+* `TWOS rREG wN wREG`
+  - `TWOS` truncates `wREG` to `2^wN`
+    ```hs
+    computationCost(TWOS rREG wN wREG) = constTwos * wordCost * l2N
+    ```
+  - the new size is the minimum of the two
+    ```hs
+    estimatedResultSize(TWOS rREG wN wREG) = l2N
+      where l2N  = value wN `div` limbSize
+    ```    mulCost l1 l2
+      | m < treshBaseMul = constBaseMul * wordCost * l1 * l2
+      | otherwise        = constKaratsubaMul * wordCost * (3 * m ^ constKara - 2 * m)
+      where m = max l1 l2
+
+* `SIGNEXTEND rREG w0 w1`
   - Extending the sign is a nop for variable length integers
     ```hs
-    computationCost(SIGNEXTEND rREG w0 w1) = 0
+    computationCost(SIGNEXTEND rREG w0 w1) = constSignExtend * wordCost * l1
     ```
   - The size does not change
     ```hs
-    estimatedResultSize(SIGNEXTEND rREG w0 w1) = registerSize(w0)
+    estimatedResultSize(SIGNEXTEND rREG w0 w1) = l1
+      where l1 = ceiling(value w1 / limbSize)
     ```
 
 #### Local State
 We assume that all operations interrogating the local state have complexity
 *localStateCost* and their result fits a machine word.
 
-* `LOCALOP rREG`, where `LOCALOP` in `[PC, GAS, GASPRICE, GASLIMIT, COINBASE, TIMESTAMP, NUMBER, DIFFICULTY, ADDRESS, ORIGIN, CALLER, MSIZE, CODESIZE]`
+* `LOCALOP rREG`, where `LOCALOP` in `[PC, GAS, GASPRICE, GASLIMIT, COINBASE, NUMBER, MSIZE, CODESIZE]`
     ```hs
     computationCost(LOCALOP rREG) = localStateCost
     estimatedResultSize(LOCALOP rREG) = 1
+    ```
+* `LOCALADDROP rREG`, where `LOCALOP` in `[COINBASE, ADDRESS, ORIGIN, CALLER]`
+    ```hs
+    computationCost(LOCALOP rREG) = localStateCost
+    estimatedResultSize(LOCALOP rREG) = addressSize
+    ```
+* `TMESTAMP rREG`
+    ```hs
+    computationCost(LOCALOP rREG) = localStateCost
+    estimatedResultSize(LOCALOP rREG) = timeStampSize
+    ```
+* `DIFFICULTY rREG`
+    ```hs
+    computationCost(LOCALOP rREG) = localStateCost
+    estimatedResultSize(LOCALOP rREG) = difficultySize()
     ```
 * `CALLVALUE rREG`
     ```hs
     computationCost(CALLVALUE rREG) = localStateCost
     estimatedResultSize(CALLVALUE rREG) = callValueSize()
     ```
-* `CODECOPY wMEMSTART wPGMSTART wWIDTH`
-  - Computation cost is done similarly to that for EVM
-    ```hs
-    computationCost(CODECOPY wMEMSTART wPGMSTART wWIDTH) = memCpyCost + w * wordCpyCost
-      where w = ceiling(value wWIDTH * 8 / wordSize)
-    ```
-  - Memory expansion is the same as for EVM
 * `BLOCKHASH rREG wN`
-  - Computation cost is the same as for other local state ops; result size is *blockHashSize*
+  - Computation cost is a constant; result size is *blockHashSize*
     ```hs
-    computationCost(CALLVALUE rREG) = localStateCost
+    computationCost(CALLVALUE rREG) = blockHashCost
     estimatedResultSize(CALLVALUE rREG) = blockHashSize
     ```
 
@@ -358,10 +367,10 @@ We assume that all operations interrogating the local state have complexity
 Definitions
 -----------
 
-* *machineWordSize* - size in bits of a machine word
+* *limbSize* - size in bits of a machine word
   (e.g., 32 for 32-bit architectures, 64 for 64-bit architectures)
 
-* *machineWordLength(v) = ceil(log(MachineWordSize)(v+1))* - the minimum number
+* *limbLength(v) = ceil(log(limbSize)(v+1))* - the minimum number
   of machine words required to represent value *v*
 
 * *registerMetadataSize* - size in machine words required for the structure
@@ -373,9 +382,51 @@ Definitions
   reflect that, upon allocation, that amount of memory would be additionally
   required.
 
+* *blockHashSize* is the size in machine words of a block hash (256/limbSize)
+
+* *callValueSize()* - the size in machine words of the call value
+
+* Multiplication cost function *mulCost*.
+  ```hs
+  mulCost l1 l2
+    | m < treshBaseMul = constBaseMul * wordCost * l1 * l2
+    | otherwise        = constKaratsubaMul * wordCost * (3 * m ^ constKara - 2 * m)
+    where m = max l1 l2
+  ```
+
 * *constKara = log 3 / log 2* - the exponent of the complexity for the Karatsuba
   algorithm
 
-* *blockHashSize* is the size in machine words of a block hash (256/machineWordSize)
+* `x ^ constKara` can be approximated by quadratic polynomials, successively.
+  That is, we want a polynomial a * x ^ 2 + b * x + c
+  To choose the approximation points we use the fact that
+  `(2^k)^(log 3 / log 2) = 3^k`, so we choose them as successive powers of 2.
+  Note that a polynomial is fully determined by 3 approximation points:
+  ```
+   2^1  2^2  2^3   : a = 1/4, b = 3/2, c = -1
+   2^3  2^4  2^5   : a = 9/64, b = 27/8, c = -9
+   2^5  2^6  2^7   : a = 81/1024, b = 243/32, c = -81
+   2^7  2^8  2^9   : a = 729/16384, b = 2187/128, c = -729
+   2^9  2^10 2^11  : a = 6561/262144, b = 19683/512, c = -6561
+   2^11 2^12 2^13  : a = 59049/4194304, b = 177147/2048, c = -59049
+   ```
+   Past 2^13 (sizes larger than 2^13 limbs), we will use the same polynomial
+   although we know it quickly diverges, to discourage usage.
+   ```hs
+     approxKara x
+       | 8 <= x < 32 = 9/64*x^2 + 27/8*x - 9
+       | x <= 128     = 81/1024*x^2 + 243/32*x - 81
+       | x <= 512     = 729/16384*x^2 + 2187/128*x - 729
+       | x <= 2048    = 6561/262144*x^2 + 19683/512*x - 6561
+       | otherwise   = 59049/4194304*x^2 + 177147/2048 * x -59049
+   ```
 
-* *callValueSize()* - the size in machine words of the call value
+* Division / modulo cost function *divCost*
+  ```hs
+  divCost l1 l2 = constDiv * wordCost * (l1 - l2) * l2
+  ```
+
+### TODOS
+
+* Check that GMP can check for 0 in constant time or update costs accordingly
+* Check that GMP can give number of limbs in constant time or update costs accordingly
