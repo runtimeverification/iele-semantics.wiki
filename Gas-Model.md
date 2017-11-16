@@ -414,12 +414,14 @@ Definitions
    although we know it quickly diverges, to discourage usage.
    ```hs
      approxKara x
-       | 8 <= x < 32 = 9/64*x^2 + 27/8*x - 9
-       | x <= 128     = 81/1024*x^2 + 243/32*x - 81
-       | x <= 512     = 729/16384*x^2 + 2187/128*x - 729
-       | x <= 2048    = 6561/262144*x^2 + 19683/512*x - 6561
-       | otherwise   = 59049/4194304*x^2 + 177147/2048 * x -59049
+       | 8 <= x < 32 = 9/64*x^2 + 28/8*x - 9                        -- 16%
+       | x <= 128     = 81/1024*x^2 + 247/32*x - 81                 -- 20%
+       | x <= 512     = 729/16384*x^2 + 2215/128*x - 729            -- 40%
+       | x <= 2048    = 6561/262144*x^2 + 19934/512*x - 6561        -- 90%
+       | otherwise   = 59049/4194304*x^2 + 177147/2048 * x -59049   -- > 200%
    ```
+   Note: I've increased b for all cases to ensure the estimation is always
+   larger than the actual value  -  percent on right shows how much larger.
 
 * Division / modulo cost function *divCost*
   ```hs
