@@ -115,7 +115,7 @@ gas/memory) to contain that size.
 * `ISZERO rREG wREG`
   - Computation requires inspecting just one bit of `wREG`:
     ```hs
-    computationCost(ISZERO rREG wREG) = bitCost
+    computationCost(ISZERO rREG wREG) = bitCost + copyWordCost
     ````
   - Result size is 1
     ```hs
@@ -125,8 +125,8 @@ gas/memory) to contain that size.
   - Computation requires pairwise comparison of the registers' words so:
     ```hs
     computationCost(LT rREG wREG1 wREG2)
-      | registerSize wREG1 /= registerSize wREG2 = lenCost
-      | otherwise                                = constBaseLT * wordCost * m
+      | registerSize wREG1 /= registerSize wREG2 = lenCost + copyWordCost
+      | otherwise                                = constBaseLT * wordCost * registerSize wREG1
     ```
   - Result size is 1
     ```hs
@@ -158,7 +158,7 @@ gas/memory) to contain that size.
   -  Multiplication complexity depends on the algorithm used.
     ```hs
     computationCost(MUL rREG wREG1 wREG2)
-      | isZero wREG1 || isZero wREG2    = 2 * bitCost
+      | isZero wREG1 || isZero wREG2    = 2 * bitCost + wordCost
       | otherWise                       = mulCost l1 l2
     ```
   - Size of result is the sum of sizes of the operands, except when one of them is 0
@@ -175,8 +175,8 @@ gas/memory) to contain that size.
     basecase division method.
     ```hs
     computationCost(MUL rREG wREG1 wREG2)
-      | isZero wREG2 = bitCost
-      | l2 > l1      = lenCost
+      | isZero wREG2 = bitCost + wordCopyCost
+      | l2 > l1      = lenCost + wordCopyCost
       | otherwise    = divCost l1 l1
     ```
   - if the result is 0 its size is 1, otherwise it's about the difference
@@ -193,8 +193,8 @@ gas/memory) to contain that size.
   - The complexity of `MOD` is similar to that of `DIV`
     ```hs
     computationCost(MUL rREG wREG1 wREG2)
-      | isZero wREG2 = bitCost
-      | l2 > l1      = lenCost
+      | isZero wREG2 = bitCost + wordCopyCost
+      | l2 > l1      = lenCost + l1*wordCopyCost
       | otherwise    = divCost l1 l2
     ```
   - if the result is 0 its size is 1, otherwise it's the minimum of the
@@ -211,7 +211,7 @@ gas/memory) to contain that size.
     intermediate results for the non-zero bits of `WREG2`.
     ```hs
     computationCost(EXP rREG wREG1 wREG2)
-      | isZero wREG2 = bitCost
+      | isZero wREG2 = bitCost + wordCopyCost
       | otherwise    = constExp * wordCost * (0.5 * approxKara l * (approxKara e - 1) + 2 * l * (e - 1)))
       where l = registerSize wREG1
             e = value wREG2
@@ -243,7 +243,7 @@ gas/memory) to contain that size.
     ```hs
     computationCost(MULMOD rREG wREG1 wREG2 wREG3)
       | isZero wREG1
-      || isZero wREG2  = 2 * bitCost
+      || isZero wREG2  = 2 * bitCost + wordCopyCost
       | l1 + l2 < l3   = cc
       | otherwise      = divCost l1 l3 + divCost l2 l3 + cc + divCost (ml1 + ml2) l3
     ```
@@ -264,7 +264,7 @@ gas/memory) to contain that size.
     intermediate results for the non-zero bits of `WREG2`, all modulo `WREG3`.
     ```hs
     computationCost(EXPMOD rREG wREG1 wREG2 wREG3)
-      | isZero wREG2 = bitCost
+      | isZero wREG2 = bitCost + wordCopyCost
       | otherwise    = divCost l1 l3 + constExpMod * 2 * l2 * (cc + divCost (l3+l3) l3)
       where l2 = registerSize wREG2
             l3 = registerSize wREG3
@@ -274,7 +274,7 @@ gas/memory) to contain that size.
     ```hs
     estimatedResultSize(EXPMOD rREG wREG1 wREG2)
       | isZero wREG2 = 1
-      | otherwise    = l * e
+      | otherwise    = l3
       where l = registerSize wREG1
             e = value wREG2
     ```
@@ -302,29 +302,15 @@ gas/memory) to contain that size.
     ```hs
     estimatedResultSize(BYTE rREG wINDEX w) = 1
     ```
-* `TWOS rREG wN wREG`
-  - `TWOS` truncates `wREG` to `2^wN`
+* `SIGNOP rREG wN wREG` where `SIGNOP` in `[TWOS, SIGNEXTEND]`
+  - Both operation process a maximum of `2^wN` bits
     ```hs
-    computationCost(TWOS rREG wN wREG) = constTwos * wordCost * l2N
+    computationCost(SIGNOP rREG wN wREG) = constTwos * wordCost * l2N
     ```
-  - the new size is the minimum of the two
+  - the new size is `2^wN` bits
     ```hs
     estimatedResultSize(TWOS rREG wN wREG) = l2N
       where l2N  = value wN `div` limbSize
-    ```    mulCost l1 l2
-      | m < treshBaseMul = constBaseMul * wordCost * l1 * l2
-      | otherwise        = constKaratsubaMul * wordCost * (3 * m ^ constKara - 2 * m)
-      where m = max l1 l2
-
-* `SIGNEXTEND rREG w0 w1`
-  - Extending the sign is a nop for variable length integers
-    ```hs
-    computationCost(SIGNEXTEND rREG w0 w1) = constSignExtend * wordCost * l1
-    ```
-  - The size does not change
-    ```hs
-    estimatedResultSize(SIGNEXTEND rREG w0 w1) = l1
-      where l1 = ceiling(value w1 / limbSize)
     ```
 
 #### Local State
@@ -338,31 +324,132 @@ We assume that all operations interrogating the local state have complexity
     ```
 * `LOCALADDROP rREG`, where `LOCALOP` in `[COINBASE, ADDRESS, ORIGIN, CALLER]`
     ```hs
-    computationCost(LOCALOP rREG) = localStateCost
+    computationCost(LOCALOP rREG) = localStateCost + addressSize*copyWordCost
     estimatedResultSize(LOCALOP rREG) = addressSize
     ```
 * `TMESTAMP rREG`
     ```hs
-    computationCost(LOCALOP rREG) = localStateCost
+    computationCost(LOCALOP rREG) = localStateCost + timeStampSize*copyWordCost
     estimatedResultSize(LOCALOP rREG) = timeStampSize
     ```
 * `DIFFICULTY rREG`
     ```hs
-    computationCost(LOCALOP rREG) = localStateCost
+    computationCost(LOCALOP rREG) = localStateCost + difficultySize()*copyWordCost
     estimatedResultSize(LOCALOP rREG) = difficultySize()
     ```
 * `CALLVALUE rREG`
     ```hs
-    computationCost(CALLVALUE rREG) = localStateCost
+    computationCost(CALLVALUE rREG) = localStateCost + callValueSize()*copyWordCost
     estimatedResultSize(CALLVALUE rREG) = callValueSize()
     ```
 * `BLOCKHASH rREG wN`
   - Computation cost is a constant; result size is *blockHashSize*
     ```hs
-    computationCost(CALLVALUE rREG) = blockHashCost
+    computationCost(CALLVALUE rREG) = blockHashCost + blockHashSize*copyWordCost
     estimatedResultSize(CALLVALUE rREG) = blockHashSize
     ```
 
+#### JUMPs
+
+* `JUMPDEST`
+    ```hs
+    computationCost(JUMPDEST(_)) = jumpDestCost
+    ```
+* `JUMP`
+    ```hs
+    computationCost(JUMP(_)) = jumpCost
+    ```
+* `JUMPI`
+    ```hs
+    computationCost(JUMPI(_) cREG)
+      | not (isZero cREG) = bitCost + jumpCost
+      | otherwise         = skipJumpiCost
+    ```
+* `LOCALCALL`
+  Save the local context (including the current register stack memory
+  requirements), copy the arguments into the new context and jump to
+  the call site.
+  ```hs
+  computationCost(LOCALCALL(_, nARGS, _) _ rARGS) =
+    saveContextCost + wordCopyCost * (sum [registerSize r | r <- rARGS]) + jumpCost
+  ```
+
+* `RETURN`
+  Copy values from return registers to caller locations restore local context,
+  including (the current register stack memory requirements), mark registers'
+  data for reclaiming, and jump back to call site. Note that, since the
+  callee registers' data will be reclaimed, copying the return data in the
+  callers' registers is not needed; just metadata needs to be copied.
+  ```hs
+  computationCost(RETURN(nRETURNS) rVALUES) =
+    restoreContextCost + metadataCopyCost * nRETURNS + jumpCost
+  requiredRegisterMemory = callerRegisterMemory +
+    sum [registerLoadDelta(r, v) | (r, v) <- getReturns() `zip` rVALUES]
+  ```
+
+#### `STOP` and `REVERT`
+
+* `STOP`
+  ```hs
+  computationCost(STOP) = stopCost() -- defined in terms of the current execution context
+  ```
+* `REVERT`
+  ```hs
+  computationCost(REVERT(nRETURNS) rVALUES) = wordCopyCost * registerSize(rValues) +
+    revertCost() -- defined in terms of the current execution context.
+  ```
+
+TODO:  Figure out more precise costs for these
+
+
+#### Logging
+We use the same schema from the yellow paper, but taking into account the size
+of the logged registers.
+
+* `LOG`
+  ```hs
+  computationCost(LOG0 rMEMSTART rMEMWIDTH) =
+    logCost + value rMEMWIDTH * logDataCost
+  computationCost(LOG1 rMEMSTART rMEMWIDTH rW0) =
+    logCost + value rMEMWIDTH * logDataCost + registerSize rW0 * logTopicWordCost
+  computationCost(LOG2 rMEMSTART rMEMWIDTH rw0 rW1) =
+    logCost + value rMEMWIDTH * logDataCost +
+      registerSize rW0 * logTopicWordCost + registerSize rW1 * logTopicWordCost
+  computationCost(LOG3 rMEMSTART rMEMWIDTH rw0 rW1 rW2) =
+    logCost + value rMEMWIDTH * logDataCost +
+      registerSize rW0 * logTopicWordCost + registerSize rW1 * logTopicWordCost
+      registerSize rW2 * logTopicWordCost
+  computationCost(LOG4 rMEMSTART rMEMWIDTH rw0 rW1 rW2 rW3) =
+    logCost + value rMEMWIDTH * logDataCost +
+      registerSize rW0 * logTopicWordCost + registerSize rW1 * logTopicWordCost
+      registerSize rW2 * logTopicWordCost + registerSize rW3 * logTopicWordCost
+  ```
+
+#### Account operations
+
+* `BALANCE`
+  ```hs
+  computationCost(BALANCE) = balanceCost
+  estimatedResultSize(BALANCE) = balanceSize
+  ```
+* `SLOAD` In order to load the data from the storage, we first need to inspect
+  the metadata to make sure we have enough gas to load it.  Hence, we will
+  compute some `preComputationCost`, after which we assume to have access to
+  the size of the value stored at the given index.
+  ```hs
+  preComputationCost(SLOAD rREG wINDEX) = sloadWordCost
+  computationCost(SLOAD rREG wINDEX) = sLoadCost + sloadWordCost * storeCellSize(value wIndex)
+  estimatedResultSize(SLOAD rREG wINDEX) = storeCellSize(value wIndex)
+  ```
+* `SSTORE` when we store a new value over an old one, we compute the difference
+  in size between the two values and based on it we decide whether to
+  charge for extra storage or to refund.
+  ```hs
+  computationCost(SSTORE wINDEX wVALUE) =
+    sStoreCost + sStoreWordCost * registerSize wVALUE
+  storeCost(SSTORE wINDEX wVALUE) =
+    refundableStoreCost * (registerSize wVALUE - storeCellSize(value wIndex))
+  ```
 
 Definitions
 -----------
