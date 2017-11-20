@@ -1,4 +1,4 @@
-This page discusses the design of the IELE virtual machine (after the [Mythological Iele](https://en.wikipedia.org/wiki/Iele)).
+This page discusses the design of the IELE (after the [Mythological Iele](https://en.wikipedia.org/wiki/Iele)) virtual machine.
 
 Our design of IELE was almost entirely driven by on our experience and lessons learned while formally defining two other virtual machines in K, namely:
 * [KEVM](https://github.com/kframework/evm-semantics), our semantics of the [Ethereum Virtual Machine](https://github.com/ethereum/yellowpaper) (EVM); and
