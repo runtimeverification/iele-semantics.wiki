@@ -1,6 +1,7 @@
-This document lists the design decisions made as part of IELE, described from the perspective of differences from EVM.
 
-# Designed changes
+# Designed Changes Relative to EVM
+
+Here are the IELE design decisions described from the perspective of differences from EVM.
 
 ## Registers
 
