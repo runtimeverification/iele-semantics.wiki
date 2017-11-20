@@ -94,6 +94,12 @@ Unlike EVM, for ease of verification we disallow creation of dynamic code for dy
 * Because we no longer actually need to address portions of code by program counter in order to create contracts, we remove the CODECOPY and EXTCODECOPY instructions. Because these are also the only remaining instructions which require the code to be addressed by a particular byte offset, we also remove the PC instruction.
 * Transactions that create a contract now explicitly provide the binary data of the contract instead of the binary data of the initialization function. Contracts created in this way are not subject to the restriction that dynamic contract data be inserted, and still invoke the function at function label 0 to initialize the contract. If the contract is malformed, the transaction fails.
 
+# Designed Changes Relative to LLVM
+
+Here are the IELE design decisions described from the perspective of differences from LLVM.
+
+...
+
 # Partially-Designed Changes
 
 ## Memory
