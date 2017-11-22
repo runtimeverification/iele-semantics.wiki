@@ -4,27 +4,36 @@ Gas Model
 General considerations
 ----------------------
 
-One change from EVM to IELE is that integers can be arbitrarily large.  Hence,
-to be able to store and manipulate them, registers need to be arbitrarily large.
+One change from EVM to IELE is that integers are no longer limited to 256 bits,
+being allowd to grow arbitrarily large.
 Therefore, the memory required for their storage might become non-neglectable;
-for example, registers could effectively be used to encode sequential memory.
+for example, numbers could effectively be used to encode sequential memory.
 
-This motivates the following design decision:
-* Track register sizes and treat register sizes as amounts of memory
-  w.r.t. gas costs.
+Moreover, IELE allows registers and memory cells to refer to these arbitrarily
+large numbers.  To address that, we will assume registers and memory cells
+do not (usually) hold actual numbers, but metadata information such as sign,
+length in *limbs*, zeroness, and a reference to the memory representation.
+At the cost of one extra level of indirection, this would allow for better
+memory representation (using allocation pools) and better computation and
+resources accounting.
+If another value needs to be stored into a register/memory cell, a
+memory region large enough to hold the value can be reserved, the memory region
+holding the current value can be marked as free, and the metadata structure
+could be updated accordingly.
+One could even conceive implementations where small enough numbers would be
+directly stored in the register/memory cell with indirection being used only
+for larger numbers.
 
-To keep close to the gas model of EVM, we will regard register memory as
-stack memory, and allow 1024 * 32 bytes to be used free of charge for stack.
+To align with the above, the storage representation of a number will consist of
+the metadata information followed by the number representation.
 
-Since stack frames are freed upon returning from a call, memory costs for
-registers will be computed w.r.t. the maximum size of the registers stack.
+Another difference from EVM is that the amount of memory/storage required for
+representing the value of a register or memory/storage cell, instead of being
+fixed at 256 bits, now varies during its usage.  This was previously only
+considered for storage (resetting a stored value to 0 would generate a refund).
 
-Moreover, since efficient allocation schemes (such as pooling) could be used to
-represent register values, we can conceive a register as a structure containing
-metadata about a value, including length, sign, and the location where that
-value is stored.  If another value needs to be stored into the register, a
-memory cell large enough to hold can be reserved, the existing location marked
-as free, and the register structure updated accordingly.
+To address this variance, we charge memory accesses as EVM, but only charge
+memory allocation w.r.t. the peak memory usage. 
 
 ### Operations with return register
 
@@ -425,6 +434,30 @@ of the logged registers.
       registerSize rW2 * logTopicWordCost + registerSize rW3 * logTopicWordCost
   ```
 
+#### Memory operations
+* `MLOAD` In order to load the data from the memory, we first need to inspect
+  the metadata to make sure we have enough gas to load it.  Hence, we will
+  compute some `preComputationCost`, after which we assume to have access to
+  the size of the value stored at the given index.
+  ```hs
+  preComputationCost(MLOAD rREG wINDEX) = mloadWordCost
+  computationCost(MLOAD rREG wINDEX) = mLoadCost + mloadWordCost * memoryCellSize(value wIndex)
+  estimatedResultSize(MLOAD rREG wINDEX) = memoryCellSize(value wIndex)
+  ```
+* `MSTORE` when we store a new value over an old one, we compute the difference
+  in size between the two values.  Similar to changes to registers, this difference is used to update the
+  current memory requirements, and, if it increases, it might update the top
+  memory requirement and thus require extra gas
+  charge for extra memory.
+  ```hs
+  computationCost(MSTORE wINDEX wVALUE) =
+    mStoreCost + mStoreWordCost * registerSize wVALUE
+  memoryCost(MSTORE wINDEX wVALUE) =
+    (registerSize wVALUE - storeCellSize(value wIndex))
+  ```
+
+
+
 #### Account operations
 
 * `BALANCE`
@@ -443,7 +476,7 @@ of the logged registers.
   ```
 * `SSTORE` when we store a new value over an old one, we compute the difference
   in size between the two values and based on it we decide whether to
-  charge for extra storage or to refund.
+  charge for extra storage (if it's positive) or to refund (if it's negative).
   ```hs
   computationCost(SSTORE wINDEX wVALUE) =
     sStoreCost + sStoreWordCost * registerSize wVALUE
