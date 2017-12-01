@@ -116,15 +116,3 @@ IELE local and global registers are not in Static Single Assignment (SSA) form, 
 
 We decided to relax the LLVM restrictions about basic block structure, where code is organized as a control-flow graph of maximal basic blocks with explicit and statically defined successors/predecessors. In IELE, we maintain static labels as the only allowed targets of jumps, but we do not enforce any particular structure for the code in a function's body. For example, IELE code may fall through from the instruction before a label to a labeled instruction, whereas in LLVM the first instruction of a basic block can only be reached through a jump. We made this decision in order to minimize the size of the code of IELE programs, since these restrictions in LLVM programs usually result in additional branch instructions.
 
-# Partially-Designed Changes
-
-## Memory
-
-Initial plans for memory are to replace it with an arbitrary-width array of arbitrary-length byte buffers, and to create instructions to save memory at either an explicit byte width or as an arbitrary-precision number.
-
-## Gas calculations
-
-We still need to construct a gas model for IELE.
-
-## Failure data
-We intend to modify the mechanism by which failure data is returned from CALL, CALLCODE, DELEGATECALL, STATICCALL, CREATE, and COPYCREATE instructions using the REVERT instruction.
