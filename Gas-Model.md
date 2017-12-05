@@ -552,3 +552,14 @@ Definitions
 
 * Check that GMP can check for 0 in constant time or update costs accordingly
 * Check that GMP can give number of limbs in constant time or update costs accordingly
+
+Comments on ADDMOD/MULMOD/EXPMOD
+--------------------------------
+It seems like addmod and mulmod exist mostly to avoid taking up extra space for an intermediate result, and shouldn't be expected to reduce computation costs by much. mulmod of numbers around the size of the modulus should have about the same asymptotic cost (as a function of size of the modulus) and a mul and a mod, just with independent constants so it can be a bit cheaper if appropriate (maybe better memory locality than a plain mul, or some other constant factor savings).
+
+Modular exponentiation has a pretty simple form with a bit of setup costs and then doing mostly a bunch of squaring and multiplication modulo, with the number of those operations just linear in the length of the exponent
+
+exponentiation requires enough work for nontrivial exponents that it's worth precalculating constants to make the mulmods cost about as little as a plain multiplication
+
+Most applications in cryptography don't actually need mulmod, addmod, or expmod to operate on numbers larger than the modulus (rather than assuming inputs are pre-reduced), so we probably don't need to come up with expecially clever asymptotic costs for when the inputs are much larger than the modulus, just asymptotically charge as much as one or two separate mod operations preparing the inputs
+But, we can capture the cost of reducing inputs with a formula that goes continuously to zero when the inputs are not larger than the modulus without losing safety, because the mulmod itself has a constant component to the cost.
